@@ -496,7 +496,9 @@ function doorSVG(k, d, L) {
   }
   return o;
 }
+function doorSpots(L) { return (L.doors || []).map(d => { const sg = d.swing === '-' ? -1 : 1, o = d.kind === 'hinged' ? sg * 0.2 : -0.2; return d.orient === 'v' ? [d.cx + o, d.cy] : [d.cx, d.cy + o]; }); }
 function labelSpot(poly, L) {
+  const ds = doorSpots(L);
   const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const st = Math.max(0.05, Math.max(x1 - x0, y1 - y0) / 40);
@@ -506,6 +508,7 @@ function labelSpot(poly, L) {
     if (!inPoly(x, y, poly)) continue;
     let d = 1e9;
     for (let i = 0; i < poly.length; i++) { const a = poly[i], c = poly[(i + 1) % poly.length]; d = Math.min(d, distSeg(x, y, a[0], a[1], c[0], c[1])); }
+    for (const q of ds) d = Math.min(d, Math.hypot(q[0] - x, q[1] - y) - 0.15);
     for (const f of fl) { const dx = Math.max(f.x - x, 0, x - f.x - f.w), dy = Math.max(f.y - y, 0, y - f.y - f.d); d = Math.min(d, Math.hypot(dx, dy)); }
     if (d > bd) { bd = d; best = [x, y]; }
   }
@@ -569,6 +572,45 @@ function luxSVG(k, V, l) {
   if (t === 'floor' || t === 'table') return `<circle cx="${x}" cy="${y}" r="6.5" fill="#fff8e6" stroke="${LUX}" stroke-width="1.4" stroke-dasharray="2 1.5"/><circle cx="${x}" cy="${y}" r="2.4" fill="${LUX}"/>`;
   return `<circle cx="${x}" cy="${y}" r="4.6" fill="#fff" stroke="${LUX}" stroke-width="1.6"/><path d="M${p[0] - 3},${p[1]}H${p[0] + 3}M${p[0]},${p[1] - 3}V${p[1] + 3}" stroke="${LUX}" stroke-width="1"/>`;
 }
+
+// размеры, написанные прямо на чертеже: мебель, двери, окно, комнаты
+function clearDims(r, L) {
+  const xs = r.polygon.map(p => p[0]), ys = r.polygon.map(p => p[1]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const half = (ax, v) => { let t = 0; (L.partitions || []).forEach(q => { if (q.material === 'curtain') return; const on = ax === 'x' ? Math.abs(q.x1 - q.x2) < 0.02 && Math.abs(q.x1 - v) < 0.02 : Math.abs(q.y1 - q.y2) < 0.02 && Math.abs(q.y1 - v) < 0.02; if (on) t = Math.max(t, (q.thickness || 0.1) / 2); }); return t; };
+  return [x1 - x0 - half('x', x0) - half('x', x1), y1 - y0 - half('y', y0) - half('y', y1)];
+}
+function sizeTxt(k, V, cx, cy, wpx, hpx, txt, col, max) {
+  const n = txt.length, horiz = wpx >= hpx * 0.8, along = horiz ? wpx : hpx, across = horiz ? hpx : wpx;
+  const fs = Math.min(max || 10.5, (along - 4) / (n * 0.56), across - 3);
+  if (fs < 7) return '';
+  const p = V.P(cx, cy), x = p[0].toFixed(1), y = p[1].toFixed(1);
+  return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" class="sz" font-size="${fs.toFixed(1)}" fill="${col || '#3a3e44'}"${horiz ? '' : ` transform="rotate(-90 ${x} ${y})"`}>${esc(txt)}</text>`;
+}
+function sizesSVG(k, V, L, s) {
+  const out = [], tables = (L.furniture || []).filter(f => f.cat === 'table' || f.cat === 'desk');
+  const cm = v => Math.round(v * 100);
+  (L.furniture || []).forEach(f => {
+    if (f.level === 'ceiling' || f.host || f.cat === 'tv') return;
+    if (f.level === 'wall') return;
+    if (f.cat === 'decor' && !/ков/.test((f.name || '').toLowerCase())) return;
+    let A = f.w, B = f.d; try { const F = frame(f, backOf(f, L, tables)); A = F.A; B = F.L; } catch (e) { }
+    const txt = f.shape === 'round' ? 'Ø' + cm(f.w) : cm(A) + '×' + cm(B);
+    const P0 = V.P(f.x, f.y), P1 = V.P(f.x + f.w, f.y + f.d), wpx = Math.abs(P1[0] - P0[0]), hpx = Math.abs(P1[1] - P0[1]);
+    let cx = f.x + f.w / 2, cy = f.y + f.d / 2;
+    if (f.cat === 'bed') { const F = frame(f, backOf(f, L, tables)); const q = F.Pt(A / 2, B * 0.72); cx = q[0]; cy = q[1]; }
+    out.push(sizeTxt(k, V, cx, cy, wpx, hpx, txt));
+  });
+  (L.doors || []).forEach(d => {
+    const sg = d.swing === '-' ? -1 : 1, o = d.kind === 'hinged' ? sg * 0.2 : -0.2;
+    const cx = d.orient === 'v' ? d.cx + o : d.cx, cy = d.orient === 'h' ? d.cy + o : d.cy;
+    out.push(sizeTxt(k, V, cx, cy, d.orient === 'h' ? d.width * s : 14, d.orient === 'v' ? d.width * s : 14, 'дв ' + cm(d.width), PEN, 10));
+  });
+  const w = G.win, wl = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+  out.push(sizeTxt(k, V, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2 + 0.36, wl * s, 14, 'окно ' + cm(wl), PEN, 10));
+  const e = G.entry; if (e.side === 'W') out.push(sizeTxt(k, V, 0.2, (e.y0 + e.y1) / 2, 14, (e.y1 - e.y0) * s, 'вход ' + cm(e.y1 - e.y0), PEN, 10));
+  return out.join('');
+}
 // главный отрисовщик
 function planSVG(L, o) {
   const lay = o.layers || {}, box = o.box, V = view(o.orient, box, o.W, o.H, o.pad == null ? 8 : o.pad), k = kit(V), s = V.s, u = 'p' + (++UID);
@@ -621,14 +663,16 @@ function planSVG(L, o) {
       if (!Array.isArray(r.polygon) || r.polygon.length < 3) return;
       const sp = labelSpot(r.polygon, L), p = V.P(sp[0], sp[1]), ar = polyArea(r.polygon);
       const nm = String(r.name || ''), sm = s < 40;
-      out.push(`<text x="${p[0].toFixed(1)}" y="${(p[1] - (sm ? 2 : 4)).toFixed(1)}" text-anchor="middle" class="rl${sm ? ' sm' : ''}">${esc(nm)}</text><text x="${p[0].toFixed(1)}" y="${(p[1] + (sm ? 9 : 12)).toFixed(1)}" text-anchor="middle" class="ra${sm ? ' sm' : ''}">${n1(ar)} м²</text>`);
+      const cd = lay.sizes && r.polygon.length === 4 ? clearDims(r, L) : null;
+      out.push(`<text x="${p[0].toFixed(1)}" y="${(p[1] - (sm ? 2 : 4)).toFixed(1)}" text-anchor="middle" class="rl${sm ? ' sm' : ''}">${esc(nm)}</text><text x="${p[0].toFixed(1)}" y="${(p[1] + (sm ? 9 : 12)).toFixed(1)}" text-anchor="middle" class="ra${sm ? ' sm' : ''}">${n1(ar)} м²</text>${cd ? `<text x="${p[0].toFixed(1)}" y="${(p[1] + (sm ? 20 : 26)).toFixed(1)}" text-anchor="middle" class="ra${sm ? ' sm' : ''}">${cmr(cd[0])} × ${cmr(cd[1])}</text>` : ''}`);
     });
   }
   if (lay.light && L.light) out.push(L.light.map((l, i) => `<g data-l="${i}">${luxSVG(k, V, l)}</g>`).join(''));
   if (lay.elec && L.elec) out.push(L.elec.map((e, i) => `<g data-e="${i}">${elecSVG(k, V, e)}</g>`).join(''));
+  if (!o.survey && lay.sizes) out.push(`<g>${sizesSVG(k, V, L, s)}</g>`);
   if (o.extra) out.push(o.extra(k, V));
   if (lay.dims) (o.dims || []).forEach(d => out.push(dimSVG(k, V, d[0], d[1], d[2], d[3], d[4])));
-  return `<svg viewBox="0 0 ${o.W} ${o.H}" role="img" aria-label="${esc(o.label || 'План квартиры')}" xmlns="http://www.w3.org/2000/svg"><style>.rl{font:600 ${s < 40 ? 11 : 13}px 'IBM Plex Sans Condensed',sans-serif;fill:${INK};paint-order:stroke;stroke:${PAPER};stroke-width:3.5px}.ra{font:500 ${s < 40 ? 10 : 12}px 'IBM Plex Sans Condensed',sans-serif;fill:#4d5259;paint-order:stroke;stroke:${PAPER};stroke-width:3.5px}.dt{font:500 12px 'IBM Plex Sans Condensed',sans-serif;paint-order:stroke;stroke:${PAPER};stroke-width:3px}.rl,.ra,.dt,.nt{pointer-events:none}.nt{font:500 12px 'IBM Plex Sans Condensed',sans-serif;paint-order:stroke;stroke:${PAPER};stroke-width:3px}[data-i]:hover,[data-l]:hover,[data-e]:hover{opacity:.62}</style>${out.join('')}</svg>`;
+  return `<svg viewBox="0 0 ${o.W} ${o.H}" role="img" aria-label="${esc(o.label || 'План квартиры')}" xmlns="http://www.w3.org/2000/svg"><style>.rl{font:600 ${s < 40 ? 11 : 13}px 'IBM Plex Sans Condensed',sans-serif;fill:${INK};paint-order:stroke;stroke:${PAPER};stroke-width:3.5px}.ra{font:500 ${s < 40 ? 10 : 12}px 'IBM Plex Sans Condensed',sans-serif;fill:#4d5259;paint-order:stroke;stroke:${PAPER};stroke-width:3.5px}.dt{font:500 12px 'IBM Plex Sans Condensed',sans-serif;paint-order:stroke;stroke:${PAPER};stroke-width:3px}.sz{font-family:'IBM Plex Sans Condensed',sans-serif;font-weight:500;paint-order:stroke;stroke:rgba(255,255,255,.85);stroke-width:2.6px}.rl,.ra,.dt,.nt,.sz{pointer-events:none}.nt{font:500 12px 'IBM Plex Sans Condensed',sans-serif;paint-order:stroke;stroke:${PAPER};stroke-width:3px}[data-i]:hover,[data-l]:hover,[data-e]:hover{opacity:.62}</style>${out.join('')}</svg>`;
 }
 // размерные цепочки для итогового плана
 function chainDims(L) {
@@ -923,7 +967,7 @@ function renderTop() {
 let drawFinal;
 function renderFinal() {
   const L = FIN;
-  drawFinal = mountPlan($('#pFinal'), W => ({ L, box: BOX_DIM, dims: chainDims(L), layers: { furn: APP.furn, dims: APP.dims, labels: APP.labels }, label: 'Итоговый план квартиры с мебелью', maxH: 640 }), $('#iFinal'));
+  drawFinal = mountPlan($('#pFinal'), W => ({ L, box: BOX_DIM, dims: chainDims(L), layers: { furn: APP.furn, dims: APP.dims, sizes: APP.dims, labels: APP.labels }, label: 'Итоговый план квартиры с мебелью', maxH: 640 }), $('#iFinal'));
   chips($('#layers'), [['furn', 'Мебель'], ['dims', 'Размеры'], ['labels', 'Подписи']], k => String(APP[k]), k => { APP[k] = !APP[k]; drawFinal(true); });
 }
 
@@ -955,7 +999,7 @@ function renderVariants() {
     <div class="pc"><div><h4>Плюсы</h4><ul>${li(v.pros)}</ul></div><div><h4>Минусы</h4><ul>${li(v.cons)}</ul></div></div>
     ${v.rooms ? `<p class="small mut">${esc(v.rooms)}</p>` : ''}
   </article>`).join('');
-  document.querySelectorAll('#vcards [data-v]').forEach(b => { const v = V[+b.dataset.v]; mountPlan(b, W => ({ L: v.layout, box: BOX_PLAIN, layers: { furn: true, labels: true }, label: 'План варианта: ' + v.name, maxH: 420 }), $(`#vcards [data-vi="${b.dataset.v}"]`)); });
+  document.querySelectorAll('#vcards [data-v]').forEach(b => { const v = V[+b.dataset.v]; mountPlan(b, W => ({ L: v.layout, box: BOX_PLAIN, layers: { furn: true, labels: true, sizes: true }, label: 'План варианта: ' + v.name, maxH: 420 }), $(`#vcards [data-vi="${b.dataset.v}"]`)); });
   const J = D.judging || {}, C = J.criteria || [];
   if (C.length && V.length) {
     const head = `<thead><tr><th>Критерий</th>${V.map((v, i) => `<th class="r">${i + 1}. ${esc(v.short || v.name)}</th>`).join('')}</tr></thead>`;
@@ -1015,7 +1059,7 @@ function renderZones() {
   $('#zoneList').innerHTML = (D.zones || []).map((z, i) => `<div class="zone"><div><div class="sheet"><div class="planbox" data-z="${i}"></div></div><p class="small mut info" data-zi="${i}"></p></div>
     <div><h3>${esc(z.title)}</h3>${(z.text || []).map(t => `<p>${esc(t)}</p>`).join('')}
     ${z.specs && z.specs.length ? `<table class="stack"><thead><tr><th>Что</th><th>Размер, модель</th></tr></thead><tbody>${z.specs.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.value)}</td></tr>`).join('')}</tbody></table>` : ''}</div></div>`).join('');
-  document.querySelectorAll('#zoneList [data-z]').forEach(b => { const z = D.zones[+b.dataset.z]; mountPlan(b, W => ({ L: FIN, box: z.box, layers: { furn: true, labels: false }, label: z.title, maxH: 520 }), $(`#zoneList [data-zi="${b.dataset.z}"]`)); });
+  document.querySelectorAll('#zoneList [data-z]').forEach(b => { const z = D.zones[+b.dataset.z]; mountPlan(b, W => ({ L: FIN, box: z.box, layers: { furn: true, labels: true, sizes: true }, label: z.title, maxH: 520 }), $(`#zoneList [data-zi="${b.dataset.z}"]`)); });
 }
 
 // ---- развёртка кухни
