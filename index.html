@@ -633,7 +633,7 @@ function planSVG(L, o) {
 // размерные цепочки для итогового плана
 function chainDims(L) {
   const ys = [0, G.shaft.y0, G.shaft.y1, G.H];
-  (L.partitions || []).forEach(p => { if (p.material !== 'curtain' && Math.abs(p.y1 - p.y2) < 0.02 && Math.abs(p.x2 - p.x1) > 1.2 && Math.max(p.x1, p.x2) > 4.0) ys.push((p.y1 + p.y2) / 2); });
+  (L.partitions || []).forEach(p => { if (p.material !== 'curtain' && p.material !== 'shaft_box' && Math.abs(p.y1 - p.y2) < 0.02 && Math.abs(p.x2 - p.x1) > 1.2 && Math.max(p.x1, p.x2) > 4.0) ys.push((p.y1 + p.y2) / 2); });
   const yy = Array.from(new Set(ys.map(v => Math.round(v * 100) / 100))).sort((a, b) => a - b);
   const xs = [0, 1.60, 5.12];
   (L.partitions || []).forEach(p => { if (p.material !== 'curtain' && Math.abs(p.x1 - p.x2) < 0.02 && Math.min(p.y1, p.y2) < 0.3) xs.push((p.x1 + p.x2) / 2); });
