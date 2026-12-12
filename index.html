@@ -148,6 +148,31 @@ tr.grp td{font-weight:600;padding-top:18px;color:var(--mut);font-size:14px;borde
 .elevfig{margin:0}
 .elevfig figcaption{font:500 14px/1.3 "IBM Plex Sans Condensed",sans-serif;margin-bottom:6px}
 .elevfig .elevbox{background:#fff;border:1px solid #d9d9d4;border-radius:6px;padding:6px 0}
+#prn{display:none}
+@page{size:420mm 297mm;margin:0}
+@media print{
+html.printing body>*:not(#prn){display:none!important}
+html.printing #prn{display:block}
+html.printing body{background:#fff;margin:0}
+.pg{width:420mm;height:297mm;box-sizing:border-box;padding:8mm;display:grid;grid-template-columns:78mm 1fr;grid-template-rows:1fr auto;gap:0 6mm;page-break-after:always;break-after:page;color:#1b1d20;font:9.5pt/1.35 'IBM Plex Sans',sans-serif;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;position:relative;overflow:hidden}
+.pg::before{content:'';position:absolute;inset:6mm;border:.4mm solid #1b1d20;pointer-events:none}
+.pg aside{padding:4mm 2mm 0 4mm;overflow:hidden}
+.pg h2{font:600 17pt/1.15 'IBM Plex Sans Condensed',sans-serif;margin:0 0 3mm}
+.pg-sub{color:#5d626a;margin:0 0 4mm}
+.pg-lg{display:flex;flex-direction:column;gap:1.6mm;font-size:8.5pt;color:#3a3e44;margin-bottom:4mm}
+.pg-lg span{display:flex;align-items:center;gap:2mm}
+.pg ul{padding-left:4mm;margin:0 0 4mm;font-size:8.5pt}
+.pg table{font-size:7.5pt;width:100%;border-collapse:collapse}.pg th,.pg td{padding:1mm .8mm;border-bottom:.2mm solid #ddd;text-align:left;vertical-align:top}
+.pg-dw,.pg-eg{min-height:0;position:relative}
+.pg-dw svg{position:absolute;inset:0;width:100%;height:100%}
+.pg-eg{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:4mm}
+.pg-eg figure{margin:0;display:flex;flex-direction:column;min-height:0}
+.pg-eg figcaption{font:500 9pt 'IBM Plex Sans Condensed',sans-serif;margin-bottom:1mm}
+.pg-eg figure>div{flex:1;min-height:0;position:relative}
+.pg-eg svg{position:absolute;inset:0;width:100%;height:100%}
+.pg-st{grid-column:1/-1;display:flex;justify-content:space-between;gap:6mm;border-top:.3mm solid #1b1d20;padding:2mm 4mm 0;font:500 9pt 'IBM Plex Sans Condensed',sans-serif;color:#3a3e44;margin:0 0 0}
+.pg-st b{color:#1b1d20}
+}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -191,7 +216,7 @@ tr.grp td{font-weight:600;padding-top:18px;color:var(--mut);font-size:14px;borde
 </div></section>
 
 <section class="band" id="sheets"><div class="wrap">
-<div class="head"><div><h2>Рабочие чертежи</h2><p>Комплект листов для бригады: обмер, перегородки, радиатор, мебель, сантехника, вода и канализация, розетки, свет, выключатели, тёплый пол, вентиляция, полы и развёртки стен. Размеры в сантиметрах, высоты от чистого пола.</p></div></div>
+<div class="head"><div><h2>Рабочие чертежи</h2><p>Комплект листов для бригады: обмер, перегородки, радиатор, мебель, сантехника, вода и канализация, розетки, свет, выключатели, тёплый пол, вентиляция, полы и развёртки стен. Размеры в сантиметрах, высоты от чистого пола.</p></div><div class="ctrls"><button type="button" class="chip" id="shPrint">Печать листов в PDF</button><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none" href="sheets.pdf" download="Рабочие чертежи A3.pdf">Скачать PDF (A3, 17 листов)</a></div></div>
 <div class="ctrls shtabs" id="shTabs" role="group" aria-label="Листы"></div>
 <div id="shBody"></div>
 </div></section>
@@ -1620,7 +1645,36 @@ function renderSheets() {
   chips($('#shTabs'), SHEETS.map((S, i) => [String(i), `${i + 1}. ${S.t}`]).concat([['all', 'Все листы подряд']]), k => k === 'all' ? String(SHX.all) : String(!SHX.all && +k === SHX.cur), k => { if (k === 'all') SHX.all = !SHX.all; else { SHX.all = false; SHX.cur = +k; } show(); });
   show();
 }
+// ---- печать: каждый лист на отдельной странице A3 альбомной
+function buildPrint() {
+  if (!SHEETS) SHEETS = sheetList();
+  document.getElementById('prn')?.remove();
+  const pages = [], walls = elevWalls(FIN), elevPages = Math.ceil(walls.length / 4), total = SHEETS.length - 1 + elevPages + 1;
+  const proj = esc(D.final.h1 || 'Дизайн-проект');
+  const stamp = n => `<div class="pg-st"><span>${proj}</span><span>Размеры в см, высоты от чистого пола</span><b>Лист ${n} из ${total}</b></div>`;
+  SHEETS.forEach((S, i) => {
+    const o = Object.assign({}, S.get(1400)), W = 1400; if (o.box === BOX_SH) o.box = { x0: -0.6, y0: -1.4, x1: 6.4, y1: 10.9 }; const pad = 6, H = Math.round((W - 2 * pad) * aspect('h', o.box)) + 2 * pad;
+    const svg = planSVG(o.L, Object.assign({}, o, { orient: 'h', W, H, pad })).replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ');
+    const side = `<h2>${esc(S.t)}</h2><p class="pg-sub">${esc(S.sub)}</p><div class="pg-lg">${S.legend ? S.legend() : ''}</div>${S.notes && S.notes.length ? `<ul>${li(S.notes)}</ul>` : ''}${S.table && (S.t === 'Сантехника' || S.t === 'Напольные покрытия') ? S.table() : ''}${S.elev ? '<p class="pg-sub">Развёртки — на следующих листах.</p>' : ''}`;
+    pages.push(`<section class="pg"><aside>${side}</aside><div class="pg-dw">${svg}</div>${stamp(pages.length + 1)}</section>`);
+  });
+  for (let p = 0; p < elevPages; p++) {
+    const ws = walls.slice(p * 4, p * 4 + 4);
+    pages.push(`<section class="pg pg-el"><aside><h2>Развёртки стен ${ws[0].n}–${ws[ws.length - 1].n}</h2><p class="pg-sub">Вид из комнаты на стену. Номера — на листе «Развёртки стен». Красные цифры — высота розеток, выключателей и выводов от чистого пола.</p><div class="pg-lg">${SHEETS[SHEETS.length - 1].legend()}</div></aside><div class="pg-eg">${ws.map(w => `<figure><figcaption><b>${w.n}</b> · ${esc(w.room)}, ${esc(w.title)}</figcaption><div>${elevWallSVG(FIN, w, 760).replace(/ width="\d+" height="\d+"/, ' preserveAspectRatio="xMidYMid meet"').replace('style="max-width:100%;height:auto"', '')}</div></figure>`).join('')}</div>${stamp(pages.length + 1)}</section>`);
+  }
+  const el = document.createElement('div'); el.id = 'prn'; el.innerHTML = pages.join(''); document.body.appendChild(el);
+  document.documentElement.classList.add('printing');
+}
+function printSheets() {
+  buildPrint();
+  const done = () => { document.documentElement.classList.remove('printing'); document.getElementById('prn')?.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => { try { window.print(); } catch (e) { done(); } }, 120);
+}
+
 renderSheets();
+{ const b = document.getElementById('shPrint'); if (b) b.onclick = printSheets; }
+if (/[?&]print=1/.test(location.search)) buildPrint();
 
 }
 </script>
